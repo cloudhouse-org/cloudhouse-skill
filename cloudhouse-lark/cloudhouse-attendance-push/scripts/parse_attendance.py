@@ -60,7 +60,8 @@ def main():
     d_start = int(ds[:2]) * 60 + int(ds[3:])
     d_end = int(de[:2]) * 60 + int(de[3:])
 
-    wb = load_workbook(a.xlsx, read_only=True, data_only=True)
+    # 部分导出缺少 dimension 元数据，read_only=True 会被误判为 1x1，故用普通模式
+    wb = load_workbook(a.xlsx, data_only=True)
     ws = wb[wb.sheetnames[0]]
     rows = list(ws.iter_rows(values_only=True))
     row1, row2 = rows[0], rows[1]

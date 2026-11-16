@@ -30,7 +30,7 @@ def main():
         mins = sum(p["window_total_minutes"] for p in members)
         total_ok += ok
         total_n += len(members)
-        lines.append(f"- {L['display']}：{ok}/{len(members)} 达标；总时长 {r1(mins)} 小时，人均 {r1(mins / len(members))} 小时")
+        lines.append(f"- {L['display']}：{ok}/{len(members)} 达标；人均 {r1(mins / len(members))} 小时")
     card = {
         "schema": "2.0",
         "header": {"title": {"tag": "plain_text",

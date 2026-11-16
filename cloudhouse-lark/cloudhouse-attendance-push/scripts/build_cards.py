@@ -2,6 +2,7 @@
 """生成成员版考勤摘要卡片（schema 2.0）。文案标准见 ../references/standards.md。"""
 import argparse
 import json
+import os
 from datetime import date
 
 
@@ -18,6 +19,7 @@ def main():
     assert len({m["open_id"] for m in mapping.values()}) == len(mapping), "open_id 重复"
     start = date.fromisoformat(summary["window"]["start"])
     end = date.fromisoformat(summary["window"]["end"])
+    os.makedirs(a.out_dir, exist_ok=True)
     title = f"【假勤】上周考勤摘要（{start.month}.{start.day}-{end.month}.{end.day}）"
     period = f"{summary['window']['start']} ~ {summary['window']['end']}"
     footer = ("数据来源：飞书假勤；\n"

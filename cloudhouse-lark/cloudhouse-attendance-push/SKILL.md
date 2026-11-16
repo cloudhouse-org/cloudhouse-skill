@@ -1,6 +1,6 @@
 ---
 name: cloudhouse-attendance-push
-version: 1.1.0
+version: 1.1.1
 description: "大云屋每周考勤推送：每次执行前重读最新考勤规则、必须由发起人提供最新一周考勤 xlsx（缺一不推），按自然周口径生成成员版摘要、组长版达标报告、管理群总览与群公告，固定顺序逐环节样板审批后经小云推送。当用户给出考勤表/考勤 xlsx 并要求推送考勤、上周考勤摘要、组内达标、管理群总览或群公告时使用。"
 metadata:
   requires:
@@ -79,7 +79,7 @@ python3 "$SKILL_DIR/scripts/build_leader_cards.py" --summary summary.json --lead
 
 ## Step 6：管理群总览（两类推送核验通过后）
 
-生成各组总览（达标数/总时长/人均，不写组长与要求标注），先私聊发请求者样板，批准后发「大云屋管理团队」群（chat_id 按群名 `im +chat-search --query 管理团队 --as bot` 运行时解析）：
+生成各组总览（达标数/人均，不写总时长、组长与要求标注），先私聊发请求者样板，批准后发「大云屋管理团队」群（chat_id 按群名 `im +chat-search --query 管理团队 --as bot` 运行时解析）：
 
 ```bash
 python3 "$SKILL_DIR/scripts/build_overview_card.py" --summary summary.json --leaders leaders.json \
@@ -129,7 +129,7 @@ mget 核验：sender 为 bot、未撤回、content 含 `@_all`（@所有人 的�
 | [`scripts/build_mapping.py`](scripts/build_mapping.py) | 名册精确匹配，缺失/冲突列出 |
 | [`scripts/build_cards.py`](scripts/build_cards.py) | 成员卡（标准文案） |
 | [`scripts/build_leader_cards.py`](scripts/build_leader_cards.py) | 组长卡（达标/差额） |
-| [`scripts/build_overview_card.py`](scripts/build_overview_card.py) | 管理群各组总览卡（达标/总时长/人均） |
+| [`scripts/build_overview_card.py`](scripts/build_overview_card.py) | 管理群各组总览卡（达标/人均） |
 | [`scripts/send_cards.py`](scripts/send_cards.py) | 串行发送+幂等+留痕 |
 | [`scripts/verify_cards.py`](scripts/verify_cards.py) | mget 全量回读核验 |
 | [`references/standards.md`](references/standards.md) | 口径权威：窗口/算法/文案/审批/陷阱 |
