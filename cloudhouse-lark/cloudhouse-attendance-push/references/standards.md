@@ -78,6 +78,14 @@
 - @所有人 用 text 消息的 at 标签 `<at user_id="all"></at>`；mget 回读 content 显示 `@_all` 即生效。
 - 幂等键 `att-announce-<群key>-<止MMDD>`；两群逐条发送、留痕；失败如实汇报，不循环重试刷屏。
 
+## 导出 xlsx（最后一环节）
+
+- 时机：四个环节全部核验通过后，导出并交付请求者。
+- 文件：`上周考勤汇总_<起YYYYMMDD>_<止YYYYMMDD>.xlsx`（默认存 `~/Downloads`）。
+- 内容：仅三列「姓名/组别/时长（小时）」；组别用显示名（创想联盟/软件组/硬件组/设计组/算法组）；排序=组别固定顺序 → 组内时长降序。
+- 人员范围与当次推送的 summary 一致（已按裁定剔除离职成员）；导出后回读校验行数与表头。
+- 脚本：`scripts/export_xlsx.py --summary summary.json --out <path>`。
+
 ## 陷阱表
 
 | 陷阱 | 规则 |

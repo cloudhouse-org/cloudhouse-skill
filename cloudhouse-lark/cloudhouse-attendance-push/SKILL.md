@@ -109,15 +109,27 @@ lark-cli im +messages-send --as bot --chat-id <CHAT_ID> --idempotency-key att-an
 
 mget 核验：sender 为 bot、未撤回、content 含 `@_all`（@所有人 的服务端规范化）。
 
-## Step 8：汇报
+## Step 8：导出 xlsx（推送完成后的最后一环节）
 
-成功 X/N、失败名单+原因+建议、零工时名单、各组达标 X/Y、回读核验结果、日志路径、群公告结果；确认四个环节均按序完成。失败者修复后原键补发。
+四个环节全部核验通过后，导出三列汇总表（姓名/组别/时长）并交付请求者：
+
+```bash
+python3 "$SKILL_DIR/scripts/export_xlsx.py" --summary summary.json \
+  --out "${OUT:-$HOME/Downloads}/上周考勤汇总_<起YYYYMMDD>_<止YYYYMMDD>.xlsx"
+```
+
+规格：仅三列「姓名/组别/时长（小时）」；组别用显示名（创想联盟/软件组/硬件组/设计组/算法组）；排序=组别固定顺序 → 组内时长降序；人员范围与当次 summary 一致（已按裁定剔除离职成员）。导出后回读校验行数与表头。
+
+## Step 9：汇报
+
+成功 X/N、失败名单+原因+建议、零工时名单、各组达标 X/Y、回读核验结果、日志路径、群公告结果、导出 xlsx 路径；确认四个环节均按序完成。失败者修复后原键补发。
 
 ## 硬规则
 
 - **前置缺一不推**：未重读最新规则、未收到最新一周 xlsx，一律不执行。
 - **固定顺序**：成员版 → 组长版 → 管理群总览 → 群公告；不得跳步、并步或未批先发。
 - **四环节各自样板审批**（含群公告文本样板）；改参重走该环节样板。
+- **推送完成后必须导出三列 xlsx（姓名/组别/时长）并交付请求者**，人员范围与当次 summary 一致。
 - 不加导出时点/口径/范围类标注；双倍标每日行（成员）或不标（组长/管理群）。
 - 映射不齐不批量；交叉验证超差不静默；发送串行留痕；schema 必须 "2.0"。
 
@@ -132,4 +144,5 @@ mget 核验：sender 为 bot、未撤回、content 含 `@_all`（@所有人 的�
 | [`scripts/build_overview_card.py`](scripts/build_overview_card.py) | 管理群各组总览卡（达标/人均） |
 | [`scripts/send_cards.py`](scripts/send_cards.py) | 串行发送+幂等+留痕 |
 | [`scripts/verify_cards.py`](scripts/verify_cards.py) | mget 全量回读核验 |
+| [`scripts/export_xlsx.py`](scripts/export_xlsx.py) | 最后一环节：导出姓名/组别/时长三列 xlsx |
 | [`references/standards.md`](references/standards.md) | 口径权威：窗口/算法/文案/审批/陷阱 |
