@@ -5,8 +5,18 @@
 ## 前置校验（缺一不推）
 
 - 每次执行前 `docs +fetch` **重新读取最新考勤规则**（达标线、双倍规则、考勤负责人），按最新版执行，不沿用旧口径。
-- 请求者必须当次提供覆盖**最新一周**的考勤 xlsx；未提供/疑非最新 → 停止，先索要，**不得复用旧表**。
+- **默认 API 直取**最新自然周统计数据（见下节）；API 异常（权限/接口不可用）才回退到请求者当次提供的**最新一周** xlsx；两者都没有 → 停止，先索要，**不得复用旧日期数据**。
 - 频率：**每周一次**，按自然周（周一~周日）统计。
+
+## 数据获取（API 直取，默认）
+
+- 接口：`POST /open-apis/attendance/v1/user_stats_datas/query?employee_type=employee_no`，body `{locale:"zh", stats_type:"daily", start_date, end_date, user_ids[], user_id}`；统计窗口 ≤31 天。
+- **`user_id`（操作者）必须与 `employee_type` 同型**：用工号时传操作者工号（罗霖=0225）；传 employee_id 会报 1220001。
+- 人员工号：通讯录 `GET contact/v3/users/:open_id` 的 `employee_no`（bot 身份可读）；`user_ids` ≤200。
+- 返回按「人 × 天」展开，每人每天含「实际出勤时长(小时)」「打卡结果」「请假时长」「考勤组名称」等列；**周合计 = 每日系统值之和**（每日已 1 位舍入，与打卡配对口径差 ≤0.1h，属舍入，可接受）。
+- `invalid_user_list` 必须为空，否则中止并核对工号；离职成员在 roster 层按用户名单剔除（`need_history` 默认 false，仍可能有边界情况）。
+- 脚本：`scripts/fetch_stats.py --roster roster.json --start YYYY-MM-DD --end YYYY-MM-DD [--exclude 姓名] --out summary.json`，产出与 parse_attendance.py 同构的 summary。
+- 回退：`scripts/parse_attendance.py`（xlsx 配对口径，保留）。
 
 ## 统计窗口
 

@@ -1,7 +1,7 @@
 ---
 name: cloudhouse-attendance-push
-version: 1.1.1
-description: "大云屋每周考勤推送：每次执行前重读最新考勤规则、必须由发起人提供最新一周考勤 xlsx（缺一不推），按自然周口径生成成员版摘要、组长版达标报告、管理群总览与群公告，固定顺序逐环节样板审批后经小云推送。当用户给出考勤表/考勤 xlsx 并要求推送考勤、上周考勤摘要、组内达标、管理群总览或群公告时使用。"
+version: 1.2.0
+description: "大云屋每周考勤推送（API 直取）：每次执行前重读最新考勤规则，默认通过考勤统计 API 拉取最新自然周每人每日实际出勤时长（无报表导出依赖），生成成员版摘要、组长版达标报告、管理群总览与群公告，固定顺序逐环节样板审批后经小云推送，最后导出三列 xlsx。当用户给出考勤表/考勤 xlsx 或直接要求推送考勤、上周考勤摘要、组内达标、管理群总览、群公告时使用。"
 metadata:
   requires:
     bins: ["lark-cli", "python3"]
@@ -9,7 +9,7 @@ metadata:
 
 # cloudhouse-attendance-push — 每周考勤推送
 
-把飞书假勤导出的考勤表变成四类推送：**成员版**（考勤组/总工时/每日工时）、**组长版**（组内每人总时长+达标/差额）、**管理群总览**（各组整体情况）、**群公告**（@所有人 告知已推送）。口径与文案以 [`references/standards.md`](references/standards.md) 为准；计算与发送用 `scripts/` 确定性脚本。
+把考勤数据变成四类推送：**成员版**（考勤组/总工时/每日工时）、**组长版**（组内每人总时长+达标/差额）、**管理群总览**（各组整体情况）、**群公告**（@所有人 告知已推送）。数据默认经考勤统计 API 直取；口径与文案以 [`references/standards.md`](references/standards.md) 为准；计算与发送用 `scripts/` 确定性脚本。
 
 > **前置必读：**
 > 1. [`../lark-shared/SKILL.md`](../lark-shared/SKILL.md) — 认证、身份、高风险审批
@@ -18,7 +18,7 @@ metadata:
 ## 硬前置（缺一不推）
 
 - **重读最新规则**：每次执行前必须 `docs +fetch` 重新读取最新考勤规则（RULES_URL），以当次读取版本为准；达标线、双倍规则、考勤负责人可能变化，不得沿用上次口径。
-- **最新一周 xlsx 必填**：请求者必须当次提供覆盖最新一周的考勤 xlsx；未提供或疑非最新 → 停止执行，先索要，不得复用旧表。
+- **数据直取（默认，无需报表）**：每次执行前用考勤统计 API 拉取最新自然周每人每日「实际出勤时长」（`scripts/fetch_stats.py`）。API 异常（权限/接口不可用）才回退到发起人当次提供的最新周 xlsx；两者都没有 → 不推送，不得复用旧表。
 - **频次**：每周一次，按自然周（周一~周日）统计。
 
 ## Step 0：运行时解析（不硬编码标识符）
@@ -27,11 +27,25 @@ metadata:
 - **RULES_URL**：用户给的考勤规则 wiki 链接，或 wiki 搜"考勤规则"；`docs +fetch` 读取各组每周要求与考勤负责人。
 - **名册 Base**：用户给的链接，或 `drive +search --doc-types bitable` 找含 姓名/年级/组别/负责人信息 字段的名册表；从链接提取 base token 与表 id。
 - **leaders.json**：`[{key,group,display,leader,open_id,req}]`；open_id 取名册「负责人信息」（组长）或 `contact +search-user`，与规则文档考勤负责人交叉一致；req 取文档。
+- **operator 工号**：统计 API 的 `user_id`（操作者）必须与 `employee_type` 同型——用 employee_no 时传操作者工号（罗霖=0225）；传 employee_id 会报 1220001。工号从通讯录 `GET contact/v3/users/:open_id` 的 `employee_no` 读取（bot 身份可读）。
 
-## Step 1：解析与交叉验证
+## Step 1：数据获取
+
+### A. API 直取（默认，无报表依赖）
 
 ```bash
-SKILL_DIR="${SKILL_DIR:-$HOME/.qoder-cn/skills/cloudhouse-attendance-push}"
+# 1) 生成 roster.json（名册按年级筛选；剔除离职成员，如 --exclude 王准）
+#    [{ "name": "...", "open_id": "ou_..." }]
+# 2) 拉取最新自然周统计数据 → 与 parse_attendance.py 同构的 summary.json
+python3 "$SKILL_DIR/scripts/fetch_stats.py" --roster roster.json \
+  --start <YYYY-MM-DD> --end <YYYY-MM-DD> --exclude <离职姓名> --out summary.json
+```
+
+核对 stdout：人数、总工时范围、零工时名单；`invalid_user_list` 非空会报错退出（核对工号）。周合计 = 每日系统值之和（逐日已 1 位舍入，与旧配对口径差 ≤0.1h，属正常）。
+
+### B. 回退：xlsx（仅 API 异常时）
+
+```bash
 python3 "$SKILL_DIR/scripts/parse_attendance.py" <考勤.xlsx> \
   --start <YYYY-MM-DD> --end <YYYY-MM-DD> --out summary.json
 ```
@@ -126,7 +140,7 @@ python3 "$SKILL_DIR/scripts/export_xlsx.py" --summary summary.json \
 
 ## 硬规则
 
-- **前置缺一不推**：未重读最新规则、未收到最新一周 xlsx，一律不执行。
+- **前置缺一不推**：未重读最新规则、未成功拉取最新自然周数据（API 直取失败且无可用 xlsx），一律不执行。
 - **固定顺序**：成员版 → 组长版 → 管理群总览 → 群公告；不得跳步、并步或未批先发。
 - **四环节各自样板审批**（含群公告文本样板）；改参重走该环节样板。
 - **推送完成后必须导出三列 xlsx（姓名/组别/时长）并交付请求者**，人员范围与当次 summary 一致。
@@ -137,7 +151,8 @@ python3 "$SKILL_DIR/scripts/export_xlsx.py" --summary summary.json \
 
 | 文件 | 用途 |
 |---|---|
-| [`scripts/parse_attendance.py`](scripts/parse_attendance.py) | 只读解析+配对算时长+交叉验证门 |
+| [`scripts/fetch_stats.py`](scripts/fetch_stats.py) | **API 直取（默认）**：统计接口拉每日实际出勤时长 → summary.json |
+| [`scripts/parse_attendance.py`](scripts/parse_attendance.py) | 回退：xlsx 解析+配对算时长+交叉验证门 |
 | [`scripts/build_mapping.py`](scripts/build_mapping.py) | 名册精确匹配，缺失/冲突列出 |
 | [`scripts/build_cards.py`](scripts/build_cards.py) | 成员卡（标准文案） |
 | [`scripts/build_leader_cards.py`](scripts/build_leader_cards.py) | 组长卡（达标/差额） |
