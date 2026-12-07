@@ -2,6 +2,7 @@
 """生成组长版组内考勤报告卡片：每人总时长+达标/差额。leaders.json 由运行时从考勤规则文档+名册解析。"""
 import argparse
 import json
+import os
 from datetime import date
 
 
@@ -14,6 +15,7 @@ def main():
     ap.add_argument("--rules-url", required=True)
     a = ap.parse_args()
     summary = json.load(open(a.summary))
+    os.makedirs(a.out_dir, exist_ok=True)
     start = date.fromisoformat(summary["window"]["start"])
     end = date.fromisoformat(summary["window"]["end"])
     span = f"{start.month}.{start.day}-{end.month}.{end.day}"
