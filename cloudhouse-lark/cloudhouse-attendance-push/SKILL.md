@@ -1,19 +1,22 @@
 ---
 name: cloudhouse-attendance-push
-version: 1.2.0
-description: "大云屋每周考勤推送（API 直取）：每次执行前重读最新考勤规则，默认通过考勤统计 API 拉取最新自然周每人每日实际出勤时长（无报表导出依赖），生成成员版摘要、组长版达标报告、管理群总览与群公告，固定顺序逐环节样板审批后经小云推送，最后导出三列 xlsx。当用户给出考勤表/考勤 xlsx 或直接要求推送考勤、上周考勤摘要、组内达标、管理群总览、群公告时使用。"
+description: "大云屋上周考勤汇总与推送。按最新规则用统计 API 取数，异常时核对当周 xlsx。只要工时表时仅导出，明确要求推送时才逐环节审批成员、组长、管理群和公告。"
 metadata:
+  version: "1.3.0"
   requires:
-    bins: ["lark-cli", "python3"]
+    bins: ["python3", "lark-cli"]
 ---
 
 # cloudhouse-attendance-push — 每周考勤推送
 
 把考勤数据变成四类推送：**成员版**（考勤组/总工时/每日工时）、**组长版**（组内每人总时长+达标/差额）、**管理群总览**（各组整体情况）、**群公告**（@所有人 告知已推送）。数据默认经考勤统计 API 直取；口径与文案以 [`references/standards.md`](references/standards.md) 为准；计算与发送用 `scripts/` 确定性脚本。
 
-> **前置必读：**
-> 1. [`../lark-shared/SKILL.md`](../lark-shared/SKILL.md) — 认证、身份、高风险审批
-> 2. [`references/standards.md`](references/standards.md) — 窗口/算法/文案/审批/陷阱
+## 会话输入与执行范围
+
+先读 [考勤口径](references/standards.md)。`SKILL_DIR` 取本次加载的 SKILL.md 所在目录，DSH 会给出基目录。用当前工作区中仅本次使用的私有目录保存中间文件。按名称加载 `lark-shared`，缺少时用 `lark-cli ... --help` 确认命令和身份。权限不足时停止对应步骤，不自动换身份。退出码 10 需展示关键参数并获得明确批准后才重试。
+
+- **只汇总或导出**时执行 Step 0、1 的规则和数据校验，再复用 Step 8 的导出脚本，交付 xlsx 与异常清单。不得执行 Step 2–7、发送样板或群公告。默认导出到当前工作区，用户给出目录时用指定目录。
+- **推送**才执行完整流程。发起人只填写模板不等于批准发消息，样板和正式发送均按请求及下方各环节边界执行。规则和名册链接留空时按 Step 0 查找，有歧义再问。
 
 ## 硬前置（缺一不推）
 
@@ -27,21 +30,21 @@ metadata:
 - **RULES_URL**：用户给的考勤规则 wiki 链接，或 wiki 搜"考勤规则"；`docs +fetch` 读取各组每周要求与考勤负责人。
 - **名册 Base**：用户给的链接，或 `drive +search --doc-types bitable` 找含 姓名/年级/组别/负责人信息 字段的名册表；从链接提取 base token 与表 id。
 - **leaders.json**：`[{key,group,display,leader,open_id,req}]`；open_id 取名册「负责人信息」（组长）或 `contact +search-user`，与规则文档考勤负责人交叉一致；req 取文档。
-- **operator 工号**：统计 API 的 `user_id`（操作者）必须与 `employee_type` 同型——用 employee_no 时传操作者工号（罗霖=0225）；传 employee_id 会报 1220001。工号从通讯录 `GET contact/v3/users/:open_id` 的 `employee_no` 读取（bot 身份可读）。
+- **operator 工号**：统计 API 的 `user_id`（操作者）必须与 `employee_type` 同型——用 employee_no 时传操作者工号；传 employee_id 会报 1220001。工号从通讯录 `GET contact/v3/users/:open_id` 的 `employee_no` 读取（bot 身份可读）。
 
 ## Step 1：数据获取
 
 ### A. API 直取（默认，无报表依赖）
 
 ```bash
-# 1) 生成 roster.json（名册按年级筛选；剔除离职成员，如 --exclude 王准）
+# 1) 生成 roster.json（名册按年级筛选；剔除离职成员，用 --exclude 指定姓名）
 #    [{ "name": "...", "open_id": "ou_..." }]
 # 2) 拉取最新自然周统计数据 → 与 parse_attendance.py 同构的 summary.json
 python3 "$SKILL_DIR/scripts/fetch_stats.py" --roster roster.json \
-  --start <YYYY-MM-DD> --end <YYYY-MM-DD> --exclude <离职姓名> --out summary.json
+  --start <YYYY-MM-DD> --end <YYYY-MM-DD> --out summary.json
 ```
 
-核对 stdout：人数、总工时范围、零工时名单；`invalid_user_list` 非空会报错退出（核对工号）。周合计 = 每日系统值之和（逐日已 1 位舍入，与旧配对口径差 ≤0.1h，属正常）。
+默认从当前登录用户解析操作者，明确指定时才传 `--operator-open-id`。核对 stdout：人数、总工时范围、零工时名单；`invalid_user_list` 非空会报错退出（核对工号）。空响应、缺行、重复工号或异常工时需先核实，不按零工时推送。周合计 = 每日系统值之和（逐日已 1 位舍入，与旧配对口径差 ≤0.1h，属正常）。
 
 ### B. 回退：xlsx（仅 API 异常时）
 
@@ -71,16 +74,20 @@ lark-cli im +messages-send --as bot --user-id <请求者open_id> --msg-type inte
   --content @cards/r<行号>.json --idempotency-key att-sample-<止MMDD>
 ```
 
-`im +messages-mget` 回读 + 请求者目视 → **等明确批准**（AskUserQuestion）。未批准不批量。
+通过 `im +messages-mget` 回读，请求者目视后在当前会话明确批准。未批准不批量。
 
 ## Step 4：成员批量 + 核验
 
 manifest.json：每人 `{label,open_id,card:"cards/rNN.json",key:"att-<止MMDD>-rNN",expect:"**姓名**：姓名"}`。
 
 ```bash
+python3 "$SKILL_DIR/scripts/send_cards.py" --manifest manifest.json --dry-run
+# 确认收件人、卡片和样板获批之后
 python3 "$SKILL_DIR/scripts/send_cards.py" --manifest manifest.json --log send_log.ndjson --ids-out sent_ids.json
-python3 "$SKILL_DIR/scripts/verify_cards.py" --ids sent_ids.json --manifest manifest.json
+python3 "$SKILL_DIR/scripts/verify_cards.py" --ids sent_ids.json --manifest manifest.json --log send_log.ndjson
 ```
+
+每个环节使用独立工作目录和新的消息 ID 文件。`--dry-run` 只在本机核对清单与卡片，不代表推送成功。发送或回读失败时停止后续环节，按日志核实已发送、结果未知和未发送三类。不要整批重发，保留原幂等键，只在确认范围后续传。核验覆盖所有预期消息 ID、收件人、核对文本和发送方，缺项或重复都不通过。
 
 ## Step 5：组长卡 + 样板闸门 + 批量
 

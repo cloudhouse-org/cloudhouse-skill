@@ -1,8 +1,8 @@
 # cloudhouse-attendance-push _(cloudhouse-attendance-push)_
 
-大云屋每周考勤推送：按最新规则与最新一周 xlsx 生成成员、组长、管理群和群公告推送。
+大云屋每周考勤推送：默认按最新规则和考勤统计 API 生成成员、组长、管理群和群公告推送。
 
-**项目状态：** 维护中，当前版本 1.1.1。
+**项目状态：** 维护中，当前版本 1.3.0。
 
 **文档：** [技能说明](SKILL.md) · [考勤口径与文案标准](references/standards.md)
 
@@ -18,7 +18,7 @@ python3 -m pip install openpyxl
 
 ## 使用
 
-每次执行必须重新读取最新考勤规则，并由请求者提供最新一周 xlsx。固定顺序为成员版 → 组长版 → 管理群总览 → 群公告；每个环节先样板审批，全部核验后导出三列 xlsx。
+每次执行必须重新读取最新考勤规则，默认从统计 API 获取上周工时，仅在接口异常时回退到当次提供的最新一周 xlsx。只汇总时直接导出，不发送任何消息。固定顺序为成员版 → 组长版 → 管理群总览 → 群公告；每个环节先样板审批，全部核验后导出三列 xlsx。
 
 ```sh
 export SKILL_DIR="$PWD/cloudhouse-lark/cloudhouse-attendance-push"

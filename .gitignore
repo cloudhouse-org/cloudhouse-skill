@@ -1,0 +1,5 @@
+.DS_Store
+.local/
+__pycache__/
+*.pyc
+cloudhouse-lark/cloudhouse-reimbursement-submit/references/team.json

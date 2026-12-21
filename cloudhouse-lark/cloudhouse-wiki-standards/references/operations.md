@@ -19,10 +19,10 @@
 ## 2. 盘点
 
 ```bash
-# SKILL_DIR 为本技能目录；默认安装路径如下，克隆仓库时改成实际路径
-SKILL_DIR="${SKILL_DIR:-$HOME/.qoder-cn/skills/cloudhouse-wiki-standards}"
+# SKILL_DIR 指向本次加载的 SKILL.md 所在目录，在 DSH 中使用 Base directory for this skill。
+: "${SKILL_DIR:?请先设置本技能的实际目录}"
 python3 "$SKILL_DIR/scripts/audit.py" \
-  --space-id <SPACE_ID> \
+  --space-id "$SPACE_ID" --check-index \
   --out .local/wiki-audit/manifest.tsv
 ```
 
@@ -53,7 +53,7 @@ python3 "$SKILL_DIR/scripts/audit.py" \
 | `history_anchor` | 写入前 history_version_id |
 | `verified` | 验证结果 |
 
-`--check-index` 会额外抓取正文并比较页面内 `/wiki/<token>` 集合与真实后代/空间节点集合，标记过时索引。注意：用 `<cite>` 或画板表达结构的页面可能被误报为 outdated，这是提示而非结论；只对空白索引页/首页索引做强制校验。
+指定页面时将 `--space-id "$SPACE_ID"` 换成 `--node-token "$WIKI_URL"`。默认只核对该页，明确要盘点子树时再加 `--include-children`。脚本每个 docx 只取一次正文，`--check-index` 会比较 `/wiki/<token>` 集合与实际后代或空间节点。单页与局部首页缺少完整基线时标为 `scope_limited`。用 `<cite>` 或画板表达结构的页面可能被误报为 outdated，需再核实。
 
 ## 3. 分类与白名单
 

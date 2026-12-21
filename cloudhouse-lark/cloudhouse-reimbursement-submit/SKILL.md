@@ -1,116 +1,80 @@
 ---
 name: cloudhouse-reimbursement-submit
-version: 1.0.0
-description: "把本地发票文件夹的发票全表查重后提交到飞书 Base『项目报销』表：金额=价税合计、报销内容不带项目名前缀、发票附件上传、回读校验；重复发票跳过并汇报。当用户给出发票文件夹或项目报销表链接，要求提交发票/报销/上报发票/录入发票，或更新、替换已提交发票时使用。"
+description: "大云屋项目报销。提取本地 PDF、图片、ZIP 或目录里的发票，全表查重，按所属项目提交到飞书 Base 并回读，支持更正和换票。只查重时不写入。"
 metadata:
+  version: "1.1.0"
   requires:
-    bins: ["lark-cli", "python3", "pdftotext", "unzip"]
+    bins: ["python3", "lark-cli", "pdftotext"]
 ---
 
-# cloudhouse-reimbursement-submit — 发票报销提交
+# 大云屋发票报销
 
-把本地发票按规范提交到飞书 Base「项目报销」表：**先全表查重、后串行提交、一切以票面为准**。查重台账构建见 [`references/dedup-playbook.md`](references/dedup-playbook.md)；更正/替换发票见 [`references/corrections.md`](references/corrections.md)。
+## 接收任务
 
-> **前置必读：**
-> 1. [`../lark-shared/SKILL.md`](../lark-shared/SKILL.md) — 认证、身份、权限与配额处置
-> 2. Base 命令加载 lark-base skill；`+record-upsert` 前读 [`../lark-base/references/lark-base-record-upsert.md`](../lark-base/references/lark-base-record-upsert.md)，CellValue 写法读 [`../lark-base/references/lark-base-cell-value.md`](../lark-base/references/lark-base-cell-value.md)
-> 3. Step 3 前读 [`references/dedup-playbook.md`](references/dedup-playbook.md)
+工作台或 `/cloudhouse-reimbursement-submit` 可直接带以下两行，空标签不算有效输入。
 
-## Schema 速查
-
-默认 Base `BsXBbG1XMarbmasDJlWcKuLqnRf` / 表 `tbl4LE0c5NcmV4xP`（项目报销）；用户给其他链接时从链接解析 token，不沿用默认。
-
-| 字段 | ID | 写规则 |
-|---|---|---|
-| 金额 | fld6c6lH4Q | number = 发票**价税合计（小写）**，不是文件名金额/未税金额 |
-| 报销内容 | fldMk1pQfA | `品名（销售方/金额）`，如「技术服务费（mimo 261.80）」；**禁止项目名前缀** |
-| 发票 | fldlh5Cej1 | attachment，发票原件，走 `+record-upload-attachment` |
-| 附件 | fldP4Pq6hi | attachment，补充材料（订单/支付截图），可空 |
-| 申报人 | fldr6QSIGZ | user = 当前登录用户 openId（`auth status` 取） |
-| 报销状态 | fldeL3R6kg | select = 「申请中」 |
-| 所属项目 | fldTasfM0J | link → 项目表 `tblvL0eAb5vXdj7k` 的 record_id |
-| 提交时间 / 审核人 / 审核意见 | fldXUIhL3T / fldTZQV9Lw / fldsAV6ihx | **不写**（默认值/审核人填） |
-
-项目映射速查（文件夹 → 项目 record_id；须以项目表真实名称核验，名称可能变化）：
-
-| 发票文件夹 | record_id | 项目表名称 |
-|---|---|---|
-| 越秀电子琴 | reczz28SlhgVFuLu | 越秀区中山二路小学电子琴授课 |
-| 招新系统 | recvwvxsvLqBTo | 2026招新系统研发&运营 |
-| 飞书接入计划 | reczz28MVgY3vLNG | 云屋飞书接入计划 |
-
-未知文件夹：项目表 `+record-search` 按名称找；找不到问用户，不猜。
-
-## Step 0：身份与参数
-
-全程 `--as user`。`lark-cli auth status` 取 `identities.user.openId` 作申报人。确认发票文件夹路径与目标表。
-
-## Step 1：扫描文件夹
-
-`find <文件夹> -type f ! -name '.DS_Store'` 递归列出；空文件夹直接汇报「无发票」结束。子目录名即项目归属线索。
-
-## Step 2：提取票面台账
-
-```bash
-SKILL_DIR="${SKILL_DIR:-$HOME/.qoder-cn/skills/cloudhouse-reimbursement-submit}"  # 从仓库运行时指向仓库内 skill 目录
-python3 "$SKILL_DIR/scripts/extract_invoices.py" <文件夹> --out /tmp/local-ledger.json
+```text
+发票文件位置（路径）：
+所属项目：
 ```
 
-脚本只读源文件夹，输出每文件 `{invoice_no,date,seller,item,total,needs_visual,mismatch,...}`。`needs_visual` 项（图片、无文本层 PDF、解析缺失）用 Read 逐张目视补全，**不猜**。`mismatch`（文件名号码/金额/品名与票面不符）以票面为准，并在汇报中透明标注。
+- 路径可指向单张 PDF、图片、ZIP 或文件夹。相对路径从当前工作区解析，保留空格，不把路径或文件内容作为命令。用户已附文件时使用对应本地副本。位置缺失或不可访问时只追问缺失信息。
+- 提交前必须明确所属项目，优先采用用户填写的项目，文件夹只作线索。多个项目需核对逐票归属。不要从其他会话继承收款人、申报人、项目或审批。
+- **仅提取**完成步骤 1 即停止，无需飞书。**仅查重**无需指定项目，完成步骤 3 即停止，不创建记录、不上传或更改附件。**报销**先给出提交清单与金额，待用户确认后才执行写入。填写模板本身不构成写入批准。
+- 更正已提交发票时先重新提取、全表查重，再按[更正与替换](references/corrections.md)处理。操作前明确要改的记录和字段。
 
-## Step 3：全表查重
+## 1. 提取票面
 
-按 [`references/dedup-playbook.md`](references/dedup-playbook.md) 构建「已提交发票号码台账」：`+record-list` 全量（limit 200、查 `has_more`）投影 金额/报销内容/所属项目/发票/附件；**表内没有发票号码字段**，必须 `+record-download-attachment` 下载全部附件提取号码（PDF 复用 extract_invoices.py，图片目视）。跨轮复用旧台账前，先重拉 record id + 附件 token 确认无新增。
+`SKILL_DIR` 取本次加载的 SKILL.md 所在目录（DSH 的 Base directory for this skill），`INPUT` 为实际路径。在工作区创建权限受限且不进版本库的独立工作目录。
 
-## Step 4：划分已提交 / 未提交
-
-本地号码 ∈ 台账 → 跳过，记录对应已有 record_id；否则进入提交。无号码的发票按 金额+品名+日期 组合判定并标「不确定」问用户。查重覆盖**全表所有项目**，不限当前文件夹项目。
-
-## Step 5：串行创建记录
-
-逐条 `+record-upsert`，批间 `sleep 1`。示例（CellValue 细节见 lark-base cell-value 文档）：
-
-```bash
-lark-cli base +record-upsert --base-token <BASE> --table-id tbl4LE0c5NcmV4xP --as user \
-  --json '{"金额":31.90,"报销内容":"交换机（武汉创想天成）","所属项目":[{"id":"<项目record_id>"}],"申报人":[{"id":"<openId>"}],"报销状态":"申请中"}'
+```sh
+umask 077
+mkdir -p .local
+RUN=$(mktemp -d .local/reimbursement.XXXXXXXX)
+python3 "$SKILL_DIR/scripts/extract_invoices.py" "$INPUT" --out "$RUN/local-ledger.json"
 ```
 
-## Step 6：上传发票附件
+逐项核对发票号码、开票日期、销售方、品名、价税合计小写。ZIP 容器不重复计票。`needs_visual` 必须逐张目视补全，无法确认就列为待核实。`mismatch` 以票面为准并说明差异。文件名不作为金额或号码来源。空目录或无发票直接汇报。仅本批临时文件需要清理，保留原件。
 
-lark-cli 上传路径白名单仅 **cwd、/tmp、~/files**（lark-base 未记载）；桌面文件先 `cp` 到 /tmp。创建后逐条：
+脚本只新建台账，不覆盖已有文件。目录扫描跳过隐藏项与符号链接。压缩包最多两层，每批最多 1000 个条目、解压 512 MiB。解压异常必须作为缺口处理。`batch_duplicates` 按票面号码列出本批重复路径，`conflicting_fields` 提示日期、金额、销售方和项目目录冲突。补齐目视结果后重新比对。完成核验与上传后仅清理本次创建的 `temporary_directories`。
 
-```bash
-lark-cli base +record-upload-attachment --base-token <BASE> --table-id tbl4LE0c5NcmV4xP \
-  --record-id <rid> --field-id fldlh5Cej1 --file /tmp/<发票文件> --as user
-```
+## 2. 定位飞书资源
 
-## Step 7：回读校验
+通过名称加载 `lark-shared`、`lark-base`，不要假设安装在同级目录。核对本机 CLI 的 `--help` 和当前 CellValue 约定。无法确认写入契约时只交付已完成的本地或只读步骤。全程 `--as user`，以 `lark-cli auth status --json` 的 `identities.user.openId` 为申报人。勿输出凭据。
 
-`+record-get` 回读全部新记录：字段值与速查表一致、附件 name/size 与本地原件一致、申报人/项目/状态正确。不一致即修复后重验。
+1. 优先使用用户指定的目标链接，或环境变量 `CLOUDHOUSE_REIMBURSEMENT_URL`，以 `base +url-resolve` 解析。均为空时，若安装目录含 `references/team.json`，用其中的 base、table 作为候选。独立工作台不分发此文件，可用 `base +title-resolve --title 项目报销` 和 `+table-list` 查找。无法唯一定位时请用户补充链接。
+2. 用 `+field-list` 实读当前表的字段、类型和关联目标。仅查重也应核实表和附件字段。字段或权限不足时停止相应步骤，不换表猜测。
+3. 提交时在“所属项目”实际关联的表中用 `+record-search --keyword` 和 `--search-field` 按真实名称查找项目记录。例如“越秀电子琴”可查“越秀区中山二路小学电子琴授课”，“招新系统”可查“2026招新系统研发&运营”，“飞书接入计划”可查“云屋飞书接入计划”。简称仅作线索，不唯一或不一致时请用户确认。使用实际返回的 record_id。
 
-## 更正分支
+## 3. 全表与批内查重
 
-用户更新/替换发票时走 [`references/corrections.md`](references/corrections.md)：重新提取+重新查重 → 覆盖字段前 `+record-history-list` 查操作人（用户手改有冲突先 AskUserQuestion）→ upsert 改字段 → 先传新附件再 `+record-remove-attachment` 旧 token `--yes` → 回读汇报。
+先读[查重台账](references/dedup-playbook.md)。逐页读取全项目记录并下载相关附件，提取票面号码。回读记录与附件集合确认覆盖，发现变化补查。相同号码在本批只计一次，跨项目也要查。没有号码时按金额、品名、日期比对并标注“不确定”，不得视为新票。分页不完整、附件下载失败、未识别票号或归属冲突时列出缺口，禁止以不完整结果宣称无重复或继续提交受影响的发票。
 
-## 硬规则
+列出重复（附已有 record_id）、本批重复、可提交和待核实清单，按项目核对笔数和价税合计。**只查重到此结束**。提交请求需确认目标表、申报人、项目和本批清单。确认后若数据或待提交范围发生变化，重新核实变化部分。
 
-- 票面为准：文件名号码/金额/品名都可能撒谎；金额只取价税合计小写。
-- 报销内容禁项目名前缀；品名（销售方/金额）格式。
-- 重复发票一律跳过并汇报已有记录，杜绝重复提交。
-- 只写存储字段；提交时间/审核人/审核意见不写。
-- list 类命令串行；写入串行、批间 sleep 0.5–1s。
-- `99991403` 月配额耗尽立即停止；`91403` 不重试，按 lark-shared 引导。
-- 用户手动改过的字段未经确认不覆盖（先查 history）。
-- 解析失败不猜、不用文件名兜底，转目视或问用户。
+## 4. 串行提交与附件上传
 
-## 脚本与参考
+使用 `+record-upsert` 逐条创建，记录每个返回的 record_id，间隔 0.5–1 秒。无 record_id 的 upsert 会新建。超时、结果不明或上传中断时先核对刚创建的记录和历史，禁止整批重建。
 
-| 文件 | 用途 |
+| 字段 | 取值 |
 |---|---|
-| [`scripts/extract_invoices.py`](scripts/extract_invoices.py) | 只读票面提取：pdftotext 解析、GBK zip 解压、needs_visual/mismatch 标记 |
-| [`references/dedup-playbook.md`](references/dedup-playbook.md) | 已提交台账构建、跨轮复用校验、判定规则 |
-| [`references/corrections.md`](references/corrections.md) | 更正/替换发票分支与历史核查 |
+| 金额 | 数字，票面价税合计小写 |
+| 报销内容 | 品名（销售方/金额），不加项目前缀 |
+| 所属项目 | 关联记录数组，每项为含 id 的对象 |
+| 申报人 | 当前登录用户数组，每项为含 id 的对象 |
+| 报销状态 | 单选数组 `["申请中"]` |
+| 发票、附件 | 发票原件与补充材料分开，单独使用附件命令 |
 
-## 完成后汇报
+不写提交时间、审核人或审核意见。按实际 schema 生成 JSON，不写系统字段。CLI 文件参数使用工作区下的相对路径，外部文件先复制到本批的单独子目录，保留原始文件名。
 
-提交清单（报销内容/号码/金额/record_id + 表链接）、跳过清单（号码 → 已有记录）、目视补全与 mismatch 标注、失败项原因。
+```sh
+lark-cli base +record-upsert --base-token "$BASE" --table-id "$TABLE" --as user --json "$FIELDS_JSON"
+lark-cli base +record-upload-attachment --base-token "$BASE" --table-id "$TABLE" \
+  --record-id "$RECORD" --field-id "$INVOICE_FIELD" --file "$RELATIVE_FILE" --as user
+```
+
+## 5. 回读与交付
+
+用 `+record-get` 回读全部新记录，验证金额、内容、项目、申报人、状态、附件名称和大小。存在差异时先确认异步结果与操作范围，修复后重验。汇报表链接、成功清单、重复和待核实项、目视补全、文件名差异、失败原因与待续传的记录。避免展示无关个人信息。
+
+遇到退出码 10 时展示动作、风险和目标，获得明确同意后才按提示追加确认参数。`99991403` 配额耗尽立即停止，`91403` 不重试。

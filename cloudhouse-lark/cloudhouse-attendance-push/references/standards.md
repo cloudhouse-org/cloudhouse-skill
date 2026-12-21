@@ -1,6 +1,8 @@
 # 考勤推送口径与文案标准
 
-用户多次裁定后的定稿标准。脚本参数化实现；本文是口径权威，改口径先改本文。
+只导出时同样要重读规则并验证数据，不触发任何消息。默认使用当前登录用户的 open_id 查询操作者工号，禁止使用固定个人标识。缺日、身份重复、缺组或跨组、空响应和异常工时应中止核对，明确返回的无记录日仍按 0 处理。实际出勤小时数按日核对，超出 0 至 24 小时时需确认统计口径。脚本参数化实现，改口径先改本文。
+
+每批先用 `send_cards.py --manifest manifest.json --dry-run` 做本地检查。正式发送失败时立即停下，区分成功、未知、未发，逐条对照发送日志和回读。消息 ID、幂等键、收件人和核对文本应一一对应。缺失、重复、已撤回或无法核对都不算通过。
 
 ## 前置校验（缺一不推）
 
@@ -11,7 +13,7 @@
 ## 数据获取（API 直取，默认）
 
 - 接口：`POST /open-apis/attendance/v1/user_stats_datas/query?employee_type=employee_no`，body `{locale:"zh", stats_type:"daily", start_date, end_date, user_ids[], user_id}`；统计窗口 ≤31 天。
-- **`user_id`（操作者）必须与 `employee_type` 同型**：用工号时传操作者工号（罗霖=0225）；传 employee_id 会报 1220001。
+- **`user_id`（操作者）必须与 `employee_type` 同型**：用工号时传操作者工号；传 employee_id 会报 1220001。
 - 人员工号：通讯录 `GET contact/v3/users/:open_id` 的 `employee_no`（bot 身份可读）；`user_ids` ≤200。
 - 返回按「人 × 天」展开，每人每天含「实际出勤时长(小时)」「打卡结果」「请假时长」「考勤组名称」等列；**周合计 = 每日系统值之和**（每日已 1 位舍入，与打卡配对口径差 ≤0.1h，属舍入，可接受）。
 - `invalid_user_list` 必须为空，否则中止并核对工号；离职成员在 roster 层按用户名单剔除（`need_history` 默认 false，仍可能有边界情况）。

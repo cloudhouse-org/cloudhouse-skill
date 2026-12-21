@@ -1,6 +1,6 @@
 # XML 模式库 — 知识库页面
 
-> 前置：已读 [`../../lark-doc/references/lark-doc-xml.md`](../../lark-doc/references/lark-doc-xml.md)（完整语法）。本文件只收知识库场景的专用模式与踩坑规则。
+> 前置：已读 `lark-doc` 基目录中的 `references/lark-doc-xml.md`（完整语法）。本文件只收知识库场景的专用模式与踩坑规则。
 
 ## 一、Mermaid 思维导图
 

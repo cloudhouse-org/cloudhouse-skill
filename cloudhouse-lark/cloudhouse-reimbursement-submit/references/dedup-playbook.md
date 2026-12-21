@@ -5,29 +5,29 @@
 ## A. 拉全表记录
 
 ```bash
-lark-cli base +record-list --base-token <BASE> --table-id tbl4LE0c5NcmV4xP --as user \
+lark-cli base +record-list --base-token "$BASE" --table-id "$TABLE" --as user \
   --limit 200 --format json --field-id 金额 --field-id 报销内容 --field-id 所属项目 \
   --field-id 发票 --field-id 附件 \
-  --jq '{ids: .data.record_id_list, has_more: .data.has_more, rows: [.data.data[] | {amt: .[0], txt: .[1], inv: [.[3][]? | {n: .name, t: .file_token}], extra: [.[4][]? | {n: .name, t: .file_token}]}]}'
+  --jq '{ids: .data.record_id_list, has_more: .data.has_more, next_offset: .data.next_offset, rows: [.data.data[] | {amt: .[0], txt: .[1], inv: [.[3][]? | {n: .name, t: .file_token}], extra: [.[4][]? | {n: .name, t: .file_token}]}]}'
 ```
 
-`has_more=true` 用 `--offset` 串行翻页直到全量。记录 id 与附件 token 集合是跨轮复用的校验键。
+`has_more=true` 用 `--offset` 串行翻页直到全量，优先使用返回的 next_offset，否则按实际返回条数推进。页号未推进、响应异常或缺页时停止判定。记录 id 与附件 token 集合是跨轮复用的校验键。
 
 ## B. 下载全部附件
 
 对每个含附件的记录串行执行（无附件的记录跳过）：
 
 ```bash
-mkdir -p /tmp/dupcheck/<record_id>
-lark-cli base +record-download-attachment --base-token <BASE> --table-id tbl4LE0c5NcmV4xP \
-  --record-id <record_id> --output /tmp/dupcheck/<record_id> --as user
+mkdir -p "$RUN/dupcheck/$RECORD"
+lark-cli base +record-download-attachment --base-token "$BASE" --table-id "$TABLE" \
+  --record-id "$RECORD" --output "$RUN/dupcheck/$RECORD" --as user
 ```
 
 Base 附件必须用此命令下载；`--output` 须为已存在目录。
 
 ## C. 提取号码建台账
 
-- 对 `/tmp/dupcheck` 整体跑 `scripts/extract_invoices.py`（project_folder 会是 record_id，可作归属键），PDF 号码直接入台账。
+- 对 `$RUN/dupcheck` 整体跑 `scripts/extract_invoices.py`（project_folder 会是 record_id，可作归属键），PDF 号码直接入台账。
 - `needs_visual` 的图片/扫描件用 Read 逐张目视读号码入台账。
 - 文件名含 20 位号码可先速比缩小范围，但**入台账必须以票面提取为准**（文件名会截断、改名、撒谎）。
 - zip 内发票由脚本 GBK 解压后同样处理。
@@ -44,8 +44,8 @@ Base 附件必须用此命令下载；`--output` 须为已存在目录。
 ## E. 判定规则
 
 - 本地号码 ∈ 台账 → 重复，跳过并记录对应 record_id（跨项目也算重复）。
-- 本地号码 ∉ 台账 → 未提交，进入提交流程。
-- 无号码发票：金额+品名+开票日期组合比对；命中相似标「不确定」，AskUserQuestion 确认，不擅自跳过或提交。
+- 本地号码 ∉ 完整台账 → 列为未提交。同批按号码去重，归属冲突先确认。仅查重不得提交。
+- 无号码发票：金额+品名+开票日期组合比对；命中相似标「不确定」，在会话中请用户确认，不擅自跳过或提交。
 - 同一文件被改名为不同项目文件夹：以号码为准，仍判重复。
 
 ## F. 执行纪律

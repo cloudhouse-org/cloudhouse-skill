@@ -1,8 +1,8 @@
 ---
 name: cloudhouse-dev-readme
-version: 1.0.0
-description: "规范 CloudHouse 团队代码仓库与包级 README：创建、修订、统一或审查 README，按 Standard Readme 章节顺序，融合 GitHub 渲染规则与 Google 最低内容要求，并校验目录、短描述、本地链接和图片。当用户要求写/补/生成/统一/检查代码仓库 README、README 模板、README 合规或包级文档覆盖时使用。"
+description: "按大云屋团队规范创建、修订或审查代码仓库、包级 README，检查章节顺序、短描述、目录、本地链接与图片。只要求检查时不改文件。"
 metadata:
+  version: "1.1.0"
   requires:
     bins: ["python3"]
 ---
@@ -12,6 +12,10 @@ metadata:
 把 README 当作代码仓库的稳定入口：**事实来自仓库，结构遵循 Standard Readme，内容满足 Google 最低要求，链接按 GitHub 渲染规则编写**。
 
 执行前必须读取 [`references/standards.md`](references/standards.md)；新建 README 时再读取 [`templates/README.template.md`](templates/README.template.md)。本 skill 不处理 GitHub Profile README。
+
+## 会话输入
+
+“仓库路径”留空时使用当前工作区。相对路径从工作区解析，脚本和模板从此 Skill 的基目录解析。目录不存在时询问正确路径，不在插件安装目录生成 README。检查模式只运行离线校验和语义复核，报告位置、原因与建议。
 
 ## 适用场景
 

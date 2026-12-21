@@ -1,14 +1,14 @@
 # cloudhouse-reimbursement-submit _(cloudhouse-reimbursement-submit)_
 
-把本地发票文件夹全表查重后提交到飞书 Base「项目报销」表，并回读校验。
+对单个发票文件、ZIP 或目录全表查重，可只输出结果或经确认后提交飞书并回读。
 
-**项目状态：** 维护中，当前版本 1.0.0。
+**项目状态：** 维护中，当前版本 1.1.0。
 
 **文档：** [技能说明](SKILL.md) · [查重台账](references/dedup-playbook.md) · [更正与替换](references/corrections.md)
 
 ## 安装
 
-前置依赖：`python3`、`lark-cli`、`pdftotext`、`unzip`，以及可写目标 Base 的飞书用户身份。
+前置依赖：`python3`、`lark-cli`、`pdftotext`，在线查重需有目标 Base 读取权限，提交时还需写入权限。
 
 ```sh
 git clone https://github.com/cloudhouse-org/cloudhouse-skill.git

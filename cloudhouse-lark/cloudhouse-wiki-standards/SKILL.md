@@ -1,22 +1,27 @@
 ---
 name: cloudhouse-wiki-standards
-version: 2.1.0
-description: "大云屋团队知识库统一规范：盘点空间、识别空白/薄页/过时索引，按首页、纯索引页、半索引页、内容页、记录页模板生成或修订飞书 Wiki，并完成链接校验与回滚。替代原 lark-wiki-homepage；当用户要求检查/整理/补全团队知识库、统一页面样式、优化首页或目录页时使用。"
+description: "大云屋飞书知识库巡检与整理。按指定空间或页面识别空白页、薄页和过时索引。只读巡检交付报告，整理时根据真实节点修订首页、目录和页面并校验。"
 metadata:
+  version: "2.2.0"
   requires:
-    bins: ["lark-cli"]
+    bins: ["python3", "lark-cli"]
 ---
 
 # cloudhouse-wiki-standards — 团队知识库统一规范
 
 把飞书 Wiki 当作长期维护的团队知识库：**先盘点，再分类，最后按模板写入**。目录页和首页必须来自真实节点树，内容页只写可确认的信息；没有依据的内容写成“待补充”，不编造制度、流程、人员、日期或金额。
 
-> **前置必读（缺一不可）：**
-> 1. [`../lark-shared/SKILL.md`](../lark-shared/SKILL.md) — 认证、身份与高风险操作
-> 2. [`../lark-doc/references/lark-doc-xml.md`](../lark-doc/references/lark-doc-xml.md) — DocxXML 语法
-> 3. [`references/page-standards.md`](references/page-standards.md) — 统一页面样式标准
-> 4. [`references/operations.md`](references/operations.md) — 盘点、预检、写入、验证、回滚
-> 5. [`references/xml-patterns.md`](references/xml-patterns.md) — Mermaid mindmap、rowspan 索引表等实战模式
+## 会话输入与执行范围
+
+- “知识空间或页面链接”为空且上下文无法确定范围时，只补问链接。页面链接仅覆盖指定页面及用户要求的子树，不扩大到整库。整空间才运行下方全空间脚本。
+- **只读巡检**在 Step 3 后直接交付报告，含未读到的节点与覆盖范围。不得写入、修复或回滚。整理请求先列出拟修改清单，按已确认的范围继续。
+- 在 DSH 通过名称加载 `lark-shared`，需要 XML 时再加载 `lark-doc` 并从它的基目录读 `references/lark-doc-xml.md`。不要假设这些技能与本技能同级。缺少写入规范时可继续只读检查，用 `lark-cli ... --help` 核实命令，写入前补齐必须的规范。
+- CLI 全程明确身份，相对文件从当前工作区读取。遇到退出码 10 先展示动作与影响，获明确同意后再按提示重试。
+
+> **本地参考**
+> 1. [`references/page-standards.md`](references/page-standards.md) — 统一页面样式标准
+> 2. [`references/operations.md`](references/operations.md) — 盘点、预检、写入、验证、回滚
+> 3. [`references/xml-patterns.md`](references/xml-patterns.md) — Mermaid mindmap、rowspan 索引表等实战模式
 
 ## 适用场景
 
@@ -86,29 +91,35 @@ Step 1 确认范围与身份
 
 ### Step 1：确认范围
 
+给出页面链接时直接进入 Step 2，用 `--node-token` 定位，不列举其他知识空间。按空间名称查找时再列举可见空间。
+
 ```bash
-lark-cli wiki +space-list --as user --format json
+lark-cli wiki +space-list --as user --format json --page-all --page-limit 0
 ```
 
 记录要处理的 `space_id`，排除官方示例库等无关空间。Wiki 全程使用 `--as user`；`auto` 常被解析成 bot。
 
 ### Step 2：盘点
 
-优先使用本 skill 的只读审计脚本：
+按给定范围选用以下一条只读命令。只有明确授权检查页面下级时才在第一条中加 `--include-children`。涉及跨目录迁移或归类时，按名称加载 `lark-drive` 并核对 `knowledge_organize` 工作流。
 
 ```bash
-# SKILL_DIR 为本技能目录；默认安装路径如下，克隆仓库时改成实际路径
-SKILL_DIR="${SKILL_DIR:-$HOME/.qoder-cn/skills/cloudhouse-wiki-standards}"
+# SKILL_DIR 指向本次加载的 SKILL.md 所在目录，在 DSH 中使用 Base directory for this skill。
+: "${SKILL_DIR:?请先设置本技能的实际目录}"
 python3 "$SKILL_DIR/scripts/audit.py" \
-  --space-id <SPACE_ID> \
-  --out /path/to/.local/wiki-audit/manifest.tsv
+  --node-token "$WIKI_URL" --check-index \
+  --out .local/wiki-audit/page.tsv
+# 整个空间
+python3 "$SKILL_DIR/scripts/audit.py" \
+  --space-id "$SPACE_ID" --check-index \
+  --out .local/wiki-audit/manifest.tsv
 ```
 
 它递归读取节点树、正文长度、失效节点，并输出 TSV/JSON。没有 Python 或需要单点核查时，用：
 
 ```bash
-lark-cli wiki +node-list --space-id <SPACE_ID> --page-all --as user --format json
-lark-cli wiki +node-list --space-id <SPACE_ID> --parent-node-token <NODE_TOKEN> --as user --format json
+lark-cli wiki +node-list --space-id "$SPACE_ID" --page-all --page-limit 0 --as user --format json
+lark-cli wiki +node-list --space-id "$SPACE_ID" --parent-node-token "$NODE_TOKEN" --page-all --page-limit 0 --as user --format json
 lark-cli docs +fetch --doc <OBJ_TOKEN> --as user --doc-format markdown \
   --format json --jq '.data.document.content | length'
 ```
@@ -116,6 +127,7 @@ lark-cli docs +fetch --doc <OBJ_TOKEN> --as user --doc-format markdown \
 ### Step 3：分类并冻结白名单
 
 manifest 中每页必须有 `action`：`overwrite` / `precise` / `review` / `skip` / `blocked`。
+报告中标明 `blocked` 的未读页面和 `scope_limited` 的索引。范围不足、未读全或分页中断时，不能宣称索引已完整验证。只读巡检现在停止并交付报告，脚本推荐的动作不构成写入授权。
 只有明确列出的页面允许写入；`review` 需要人工确认后才能改成 `overwrite`/`precise`，`skip` 和未列出的页面一律只读。
 
 ### Step 4：基线与锚点
